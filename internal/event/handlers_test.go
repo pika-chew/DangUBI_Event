@@ -1,4 +1,4 @@
-package userevent
+package event
 
 import (
 	"context"

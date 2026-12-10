@@ -1,4 +1,4 @@
-package userevent
+package event
 
 import (
 	"context"
@@ -29,7 +29,7 @@ func NewPublisher(client queueClient, queueURL string) Publisher {
 	return Publisher{client: client, queueURL: queueURL}
 }
 
-type event struct {
+type message struct {
 	Version    int    `json:"version"`
 	ID         string `json:"eventId"`
 	Type       string `json:"eventType"`
@@ -38,7 +38,7 @@ type event struct {
 }
 
 func (p Publisher) publish(ctx context.Context, id, eventType, sub string) error {
-	body, err := json.Marshal(event{
+	body, err := json.Marshal(message{
 		Version: 1, ID: id, Type: eventType, Sub: sub,
 		OccurredAt: time.Now().UTC().Format(timestampLayout),
 	})
