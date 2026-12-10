@@ -18,3 +18,15 @@ JWT access token과 `Idempotency-Key` 헤더가 필요하다. 키는 공백과 �
 본문은 `version: 1`, `eventId`, `eventType`, `sub`, `occurredAt`만 포함한다. `occurredAt`은 UTC RFC 3339 밀리초이고, 등록의 `requestId`는 메시지의 `eventId`와 같다.
 
 `eventId`는 이벤트 유형, 고객 `sub`, 등록 키에서 만든 UUID v5다. 가입 확인은 빈 등록 키를 사용한다. 동일 이벤트는 같은 ID로 보내고, 고객이나 등록 키가 바뀌면 새 ID를 사용한다. `MessageGroupId`에는 `sub`, `MessageDeduplicationId`에는 `eventId`를 넣는다. SQS 중복 제거 기간 이후 재전송도 Sync의 전역 inbox PK로 중복 처리를 막는다.
+
+## 검증과 배포
+
+```sh
+go test -mod=readonly -race -count=1 ./...
+go vet -mod=readonly ./...
+docker buildx build --platform linux/arm64 --provenance=false --load -t dangubi-event:local .
+```
+
+Jenkins PR 빌드는 Go 테스트와 정적 검사, AL2023 ARM64 이미지 빌드를 실행한다. 개발 환경은 Infra에서 `ubi-dev-user-events` ECR을 먼저 만들고, Jenkins main 빌드가 발행한 `reports/image-uri.txt`의 digest URI를 `event_image_uri`로 설정한다. Jenkins의 `aws-ecr-jenkins` 자격 증명에는 Event ECR 발행 권한이 필요하다.
+
+두 Lambda는 동일한 digest를 사용한다. Infra가 진입점을 각각 `/var/task/post-confirmation`과 `/var/task/vehicle-registration`으로 설정하고, 등록 라우트에 `customer-vehicles/register` JWT 스코프를 요구한다. 기존 로그인 세션의 토큰으로 등록하려면 웹 클라이언트가 OAuth 요청에 새 스코프를 포함해 토큰을 받아야 한다.
