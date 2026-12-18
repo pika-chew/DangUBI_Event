@@ -35,21 +35,21 @@ type message struct {
 	Type       string `json:"eventType"`
 	Sub        string `json:"sub"`
 	OccurredAt string `json:"occurredAt"`
+	vehicleDetails
 }
 
-func (p Publisher) publish(ctx context.Context, id, eventType, sub string) error {
-	body, err := json.Marshal(message{
-		Version: 1, ID: id, Type: eventType, Sub: sub,
-		OccurredAt: time.Now().UTC().Format(timestampLayout),
-	})
+func (p Publisher) publish(ctx context.Context, event message) error {
+	event.Version = 1
+	event.OccurredAt = time.Now().UTC().Format(timestampLayout)
+	body, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("encode user event: %w", err)
 	}
 	_, err = p.client.SendMessage(ctx, &sqs.SendMessageInput{
 		QueueUrl:               aws.String(p.queueURL),
 		MessageBody:            aws.String(string(body)),
-		MessageGroupId:         aws.String(sub),
-		MessageDeduplicationId: aws.String(id),
+		MessageGroupId:         aws.String(event.Sub),
+		MessageDeduplicationId: aws.String(event.ID),
 	})
 	if err != nil {
 		return fmt.Errorf("send user event: %w", err)

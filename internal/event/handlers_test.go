@@ -2,12 +2,15 @@ package event
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -44,8 +47,8 @@ func TestPostConfirmation(t *testing.T) {
 	if len(queue.calls) != 2 {
 		t.Fatalf("calls = %d, want 2", len(queue.calls))
 	}
-	first := assertEvent(t, queue.calls[0], "USER_CREATED", subA)
-	if second := assertEvent(t, queue.calls[1], "USER_CREATED", subA); first != second {
+	first := assertEvent(t, queue.calls[0], "USER_CREATED", subA, nil)
+	if second := assertEvent(t, queue.calls[1], "USER_CREATED", subA, nil); first != second {
 		t.Fatalf("retry ID = %q, want %q", second, first)
 	}
 }
@@ -74,20 +77,108 @@ func TestPostConfirmationRejectsMissingSub(t *testing.T) {
 }
 
 func TestVehicleRegistrationUsesJWTSub(t *testing.T) {
-	queue := &queueStub{}
-	p := NewPublisher(queue, queueURL)
 	input := vehicleRequest(t, subA)
-	input.Body = `{"sub":"` + subB + `","customerId":"` + subB + `","vehicleId":"private-vin"}`
+	input.Body = `{"vehicleModel":"\u3000아반떼 N \t","plateNumber":" 001가3456 ","sub":"` + subB + `","customerId":"` + subB + `","vehicleId":"private-vin"}`
 	input.QueryStringParameters = map[string]string{"sub": subB}
 	input.PathParameters = map[string]string{"sub": subB}
 	input.Headers["x-customer-id"] = subB
 
-	got := requestID(t, p.VehicleRegistration(context.Background(), input))
-	if len(queue.calls) != 1 {
-		t.Fatalf("calls = %d, want 1", len(queue.calls))
+	for _, encoding := range []string{"plain", "base64"} {
+		t.Run(encoding, func(t *testing.T) {
+			request := input
+			if encoding == "base64" {
+				request.IsBase64Encoded = true
+				request.Body = base64.StdEncoding.EncodeToString([]byte(input.Body))
+			}
+			queue := &queueStub{}
+			p := NewPublisher(queue, queueURL)
+			got := requestID(t, p.VehicleRegistration(context.Background(), request))
+			if len(queue.calls) != 1 {
+				t.Fatalf("calls = %d, want 1", len(queue.calls))
+			}
+			fields := map[string]any{"vehicleModel": "아반떼 N", "plateNumber": "001가3456"}
+			if sent := assertEvent(t, queue.calls[0], "VEHICLE_LINK_REQUESTED", subA, fields); got != sent {
+				t.Fatalf("requestId = %q, SQS eventId = %q", got, sent)
+			}
+		})
 	}
-	if sent := assertEvent(t, queue.calls[0], "VEHICLE_LINK_REQUESTED", subA); got != sent {
-		t.Fatalf("requestId = %q, SQS eventId = %q", got, sent)
+}
+
+func TestVehicleRegistrationRejectsInvalidBody(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		body   string
+		base64 bool
+	}{
+		{"empty body", "", false},
+		{"malformed JSON", `{"vehicleModel":"아반떼","plateNumber":"12가3456"`, false},
+		{"trailing JSON", `{"vehicleModel":"아반떼","plateNumber":"12가3456"}{}`, false},
+		{"array", `["아반떼","12가3456"]`, false},
+		{"null body", `null`, false},
+		{"missing model", `{"plateNumber":"12가3456"}`, false},
+		{"missing plate", `{"vehicleModel":"아반떼"}`, false},
+		{"incorrect field name", `{"VehicleModel":"아반떼","plateNumber":"12가3456"}`, false},
+		{"null model", `{"vehicleModel":null,"plateNumber":"12가3456"}`, false},
+		{"numeric plate", `{"vehicleModel":"아반떼","plateNumber":123456}`, false},
+		{"object model", `{"vehicleModel":{"name":"아반떼"},"plateNumber":"12가3456"}`, false},
+		{"empty model", `{"vehicleModel":"","plateNumber":"12가3456"}`, false},
+		{"blank plate", `{"vehicleModel":"아반떼","plateNumber":" \t\u3000"}`, false},
+		{"invalid UTF-8", "{\"vehicleModel\":\"\xff\",\"plateNumber\":\"12가3456\"}", false},
+		{"invalid base64", "not base64!", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queue := &queueStub{}
+			p := NewPublisher(queue, queueURL)
+			input := vehicleRequest(t, subA)
+			input.Body = tc.body
+			input.IsBase64Encoded = tc.base64
+			got := p.VehicleRegistration(context.Background(), input)
+			if got.StatusCode != http.StatusBadRequest || got.Body != `{"code":"INVALID_BODY"}` || len(queue.calls) != 0 {
+				t.Fatalf("response = %#v, SQS calls = %d", got, len(queue.calls))
+			}
+		})
+	}
+}
+
+func TestVehicleRegistrationChecksSerializedOutboxLimit(t *testing.T) {
+	// Sync's initial payload with an empty model slot and a real-width public ID.
+	outbox := `{"sub":"` + subA + `","publicId":"` + strings.Repeat("A", 43) +
+		`","linkedAt":"2026-12-09T01:00:00.000Z","version":1,"vehicleModel":"","plateNumber":"0가"}`
+	budget := 1024 - utf8.RuneCountInString(outbox)
+	escapedModel := strings.Repeat("<", budget/6) + strings.Repeat("x", budget%6)
+
+	for _, tc := range []struct {
+		name     string
+		model    string
+		plate    string
+		accepted bool
+	}{
+		{"1024 characters with Korean text and outer spaces", " " + strings.Repeat("가", budget) + " ", "0가", true},
+		{"1025 characters with Korean text", strings.Repeat("가", budget+1), "0가", false},
+		{"1024 characters after JSON escaping", escapedModel, "0가", true},
+		{"1025 characters after JSON escaping", escapedModel, "00가", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]string{"vehicleModel": tc.model, "plateNumber": tc.plate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			queue := &queueStub{}
+			p := NewPublisher(queue, queueURL)
+			input := vehicleRequest(t, subA)
+			input.Body = string(body)
+			got := p.VehicleRegistration(context.Background(), input)
+			if tc.accepted {
+				requestID(t, got)
+				if len(queue.calls) != 1 {
+					t.Fatalf("SQS calls = %d, want 1", len(queue.calls))
+				}
+				return
+			}
+			if got.StatusCode != http.StatusBadRequest || got.Body != `{"code":"VEHICLE_DETAILS_TOO_LARGE"}` || len(queue.calls) != 0 {
+				t.Fatalf("response = %#v, SQS calls = %d", got, len(queue.calls))
+			}
+		})
 	}
 }
 
@@ -111,7 +202,6 @@ func TestVehicleRegistrationRejectsMissingIdentityAndInvalidKeys(t *testing.T) {
 			queue := &queueStub{}
 			p := NewPublisher(queue, queueURL)
 			input := vehicleRequest(t, subA)
-			input.Body = `{"sub":"` + subB + `"}`
 			tc.change(&input)
 			got := p.VehicleRegistration(context.Background(), input)
 			if got.StatusCode != tc.status || len(queue.calls) != 0 {
@@ -176,6 +266,7 @@ func vehicleRequest(t *testing.T, sub string) events.APIGatewayV2HTTPRequest {
 	if err := json.Unmarshal([]byte(raw), &input); err != nil {
 		t.Fatal(err)
 	}
+	input.Body = `{"vehicleModel":"아반떼","plateNumber":"12가3456"}`
 	return input
 }
 
@@ -191,7 +282,7 @@ func requestID(t *testing.T, response events.APIGatewayV2HTTPResponse) string {
 	return body["requestId"]
 }
 
-func assertEvent(t *testing.T, input *sqs.SendMessageInput, eventType, sub string) string {
+func assertEvent(t *testing.T, input *sqs.SendMessageInput, eventType, sub string, fields map[string]any) string {
 	t.Helper()
 	var body map[string]any
 	if err := json.Unmarshal([]byte(aws.ToString(input.MessageBody)), &body); err != nil {
@@ -206,6 +297,9 @@ func assertEvent(t *testing.T, input *sqs.SendMessageInput, eventType, sub strin
 		t.Fatalf("invalid UTC millisecond timestamp %q", ts)
 	}
 	want := map[string]any{"version": float64(1), "eventId": id, "eventType": eventType, "sub": sub, "occurredAt": ts}
+	for name, value := range fields {
+		want[name] = value
+	}
 	if !reflect.DeepEqual(body, want) {
 		t.Fatalf("SQS body = %v, want %v", body, want)
 	}
