@@ -33,6 +33,18 @@ type vehicleDetails struct {
 	PlateNumber  string `json:"plateNumber,omitempty"`
 }
 
+type VehicleHandler struct {
+	publisher Publisher
+	details   VehicleDetailsHandler
+}
+
+func (h VehicleHandler) Handle(ctx context.Context, input events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+	if input.RouteKey == vehicleDetailsRoute {
+		return h.details.Handle(ctx, input)
+	}
+	return h.publisher.VehicleRegistration(ctx, input), nil
+}
+
 func (p Publisher) PostConfirmation(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var input struct {
 		TriggerSource string `json:"triggerSource"`

@@ -4,17 +4,14 @@ import (
 	"context"
 	"log"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/pika-chew/DangUBI_Event/internal/event"
 )
 
 func main() {
-	publisher, err := event.NewPublisherFromEnv(context.Background())
+	handler, err := event.NewVehicleHandlerFromEnv(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
-	lambda.Start(func(ctx context.Context, input events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-		return publisher.VehicleRegistration(ctx, input), nil
-	})
+	lambda.Start(handler.Handle)
 }

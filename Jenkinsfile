@@ -97,6 +97,13 @@ pipeline {
                             platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$CI_IMAGE")
                             printf '%s\n' "$platform" > "$REPORT_DIR/image-platform.txt"
                             test "$platform" = 'linux/arm64'
+
+                            container=$(docker create --platform linux/arm64 "$CI_IMAGE")
+                            trap 'docker rm -v "$container" >/dev/null' 0
+                            for entrypoint in post-confirmation vehicle-registration; do
+                                docker cp "$container:/var/task/$entrypoint" - >/dev/null
+                                printf '/var/task/%s\n' "$entrypoint"
+                            done > "$REPORT_DIR/image-entrypoints.txt"
                         '''
                     }
                 }
