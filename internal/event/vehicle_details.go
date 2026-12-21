@@ -100,7 +100,12 @@ func parseVehicleDetailsPatch(request events.APIGatewayV2HTTPRequest) (map[strin
 	for name, value := range details {
 		switch name {
 		case "vehicleModel":
-			if value != "아반떼" && value != "소나타" && value != "제네시스" {
+			switch value {
+			case "쏘나타 디 엣지", "더 올 뉴 아반떼", "더 뉴 그랜저",
+				"더 뉴 싼타페", "더 올 뉴 투싼", "팰리세이드", "베뉴", "코나", "2027 캐스퍼",
+				"아이오닉 6 N", "아이오닉 5 N",
+				"GV90", "G90", "GV80", "G80", "GV70", "GV60", "G70":
+			default:
 				return nil, false
 			}
 		case "plateNumber":
