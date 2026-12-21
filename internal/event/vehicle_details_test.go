@@ -49,7 +49,7 @@ func TestVehicleHandlerRoutesRegistrationAndDetails(t *testing.T) {
 		t.Fatalf("requestId = %q, SQS eventId = %q", id, sent)
 	}
 
-	patch := detailsRequest(subA, "vehicle-1", `{"vehicleModel":"소나타"}`)
+	patch := detailsRequest(subA, "vehicle-1", `{"vehicleModel":"쏘나타 디 엣지"}`)
 	withoutTable, err := handler.Handle(t.Context(), patch)
 	if err != nil || withoutTable.StatusCode != http.StatusInternalServerError || withoutTable.Body != `{"code":"INTERNAL_ERROR"}` {
 		t.Fatalf("unconfigured PATCH response = %#v, %v", withoutTable, err)
@@ -74,8 +74,8 @@ func TestVehicleDetailsUpdateRequest(t *testing.T) {
 		base64       bool
 		model, plate string
 	}{
-		{"both fields", `{"vehicleModel":"아반떼","plateNumber":"012가 0345"}`, false, "아반떼", "012가 0345"},
-		{"model only", `{"vehicleModel":"소나타"}`, false, "소나타", ""},
+		{"both fields", `{"vehicleModel":"더 올 뉴 아반떼","plateNumber":"012가 0345"}`, false, "더 올 뉴 아반떼", "012가 0345"},
+		{"model only", `{"vehicleModel":"쏘나타 디 엣지"}`, false, "쏘나타 디 엣지", ""},
 		{"base64 plate only", `{"plateNumber":"12가 3456"}`, true, "", "12가 3456"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,19 +138,21 @@ func TestVehicleDetailsRejectsInvalidBody(t *testing.T) {
 		{"empty object", `{}`},
 		{"null body", `null`},
 		{"array", `[]`},
-		{"bad JSON", `{"vehicleModel":"소나타"`},
-		{"trailing JSON", `{"vehicleModel":"소나타"}{}`},
+		{"bad JSON", `{"vehicleModel":"쏘나타 디 엣지"`},
+		{"trailing JSON", `{"vehicleModel":"쏘나타 디 엣지"}{}`},
 		{"null model", `{"vehicleModel":null}`},
 		{"numeric plate", `{"plateNumber":1234567}`},
-		{"null plate alongside valid model", `{"vehicleModel":"소나타","plateNumber":null}`},
+		{"null plate alongside valid model", `{"vehicleModel":"쏘나타 디 엣지","plateNumber":null}`},
+		{"legacy model", `{"vehicleModel":"아반떼"}`},
+		{"variant", `{"vehicleModel":"GV90 NEOLUN"}`},
 		{"unlisted model", `{"vehicleModel":"쏘나타"}`},
 		{"blank model", `{"vehicleModel":" "}`},
-		{"padded model", `{"vehicleModel":" 아반떼"}`},
+		{"padded model", `{"vehicleModel":" 더 올 뉴 아반떼"}`},
 		{"missing plate space", `{"plateNumber":"12가3456"}`},
 		{"extra plate space", `{"plateNumber":"12가  3456"}`},
 		{"invalid plate pattern", `{"plateNumber":"1A 3456"}`},
 		{"extra plate suffix", `{"plateNumber":"12가 3456\n"}`},
-		{"body identity", `{"vehicleModel":"아반떼","sub":"` + subB + `"}`},
+		{"body identity", `{"vehicleModel":"더 올 뉴 아반떼","sub":"` + subB + `"}`},
 		{"invalid UTF-8", "{\"vehicleModel\":\"\xff\"}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,7 +181,7 @@ func TestVehicleDetailsRequiresJWTIdentity(t *testing.T) {
 				t.Fatal("unauthenticated request called UpdateItem")
 				return nil
 			})
-			request := detailsRequest(subA, "vehicle-1", `{"vehicleModel":"제네시스"}`)
+			request := detailsRequest(subA, "vehicle-1", `{"vehicleModel":"GV90"}`)
 			tc.change(&request)
 			assertDetailsResponse(t, NewVehicleDetailsHandler(client, testDetailsTable), request, http.StatusUnauthorized, "UNAUTHORIZED")
 		})

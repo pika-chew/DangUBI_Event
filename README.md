@@ -28,10 +28,10 @@ JWT access token과 `Idempotency-Key` 헤더가 필요하다. 키는 공백과 �
 `PATCH /me/vehicles/{publicId}`에 `GET /me/vehicles`에서 받은 `publicId`, Cognito access token, `Content-Type: application/json`을 사용한다. 본문에는 보완할 필드만 한 개 또는 두 개 보낸다.
 
 ```json
-{"vehicleModel":"아반떼","plateNumber":"12가 3456"}
+{"vehicleModel":"GV90","plateNumber":"12가 3456"}
 ```
 
-- `vehicleModel`은 `아반떼`, `소나타`, `제네시스` 중 하나다.
+- `vehicleModel`은 `쏘나타 디 엣지`, `더 올 뉴 아반떼`, `더 뉴 그랜저`, `더 뉴 싼타페`, `더 올 뉴 투싼`, `팰리세이드`, `베뉴`, `코나`, `2027 캐스퍼`, `아이오닉 6 N`, `아이오닉 5 N`, `GV90`, `G90`, `GV80`, `G80`, `GV70`, `GV60`, `G70` 중 하나다.
 - `plateNumber`는 `^[0-9]{2,3}[가-힣] [0-9]{4}$` 형식의 문자열이다. 예시는 `12가 3456`과 `123가 4567`이다.
 - 두 필드의 값은 형식 그대로 보낸다. `null`, 빈 문자열, 다른 필드(예: `sub`)를 보내면 `400`이다. 사용자 식별자는 JWT의 `claims.sub`에서 가져온다.
 

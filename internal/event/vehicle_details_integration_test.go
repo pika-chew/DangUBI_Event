@@ -80,8 +80,8 @@ func TestVehicleDetailsDynamoDBLocal(t *testing.T) {
 
 	t.Run("both details", func(t *testing.T) {
 		want := seedLink(t, subA, "both", nil)
-		assertDetailsResponse(t, handler, detailsRequest(subA, "both", `{"vehicleModel":"아반떼","plateNumber":"012가 0345"}`), http.StatusNoContent, "")
-		want["vehicleModel"] = &types.AttributeValueMemberS{Value: "아반떼"}
+		assertDetailsResponse(t, handler, detailsRequest(subA, "both", `{"vehicleModel":"더 올 뉴 아반떼","plateNumber":"012가 0345"}`), http.StatusNoContent, "")
+		want["vehicleModel"] = &types.AttributeValueMemberS{Value: "더 올 뉴 아반떼"}
 		want["plateNumber"] = &types.AttributeValueMemberS{Value: "012가 0345"}
 		assertItem(t, subA, "both", want)
 	})
@@ -91,11 +91,11 @@ func TestVehicleDetailsDynamoDBLocal(t *testing.T) {
 			"vehicleModel": &types.AttributeValueMemberS{Value: ""},
 			"plateNumber":  &types.AttributeValueMemberNULL{Value: true},
 		})
-		assertDetailsResponse(t, handler, detailsRequest(subA, "partial", `{"vehicleModel":"소나타"}`), http.StatusNoContent, "")
-		want["vehicleModel"] = &types.AttributeValueMemberS{Value: "소나타"}
+		assertDetailsResponse(t, handler, detailsRequest(subA, "partial", `{"vehicleModel":"쏘나타 디 엣지"}`), http.StatusNoContent, "")
+		want["vehicleModel"] = &types.AttributeValueMemberS{Value: "쏘나타 디 엣지"}
 		assertItem(t, subA, "partial", want)
 
-		assertDetailsResponse(t, handler, detailsRequest(subA, "partial", `{"vehicleModel":"아반떼","plateNumber":"12가 3456"}`), http.StatusConflict, "VEHICLE_DETAILS_ALREADY_SET")
+		assertDetailsResponse(t, handler, detailsRequest(subA, "partial", `{"vehicleModel":"더 올 뉴 아반떼","plateNumber":"12가 3456"}`), http.StatusConflict, "VEHICLE_DETAILS_ALREADY_SET")
 		assertItem(t, subA, "partial", want)
 
 		assertDetailsResponse(t, handler, detailsRequest(subA, "partial", `{"plateNumber":"12가 3456"}`), http.StatusNoContent, "")
@@ -107,7 +107,7 @@ func TestVehicleDetailsDynamoDBLocal(t *testing.T) {
 	t.Run("missing or foreign link", func(t *testing.T) {
 		foreign := seedLink(t, subB, "foreign", nil)
 		for _, publicID := range []string{"missing", "foreign"} {
-			assertDetailsResponse(t, handler, detailsRequest(subA, publicID, `{"vehicleModel":"아반떼"}`), http.StatusNotFound, "VEHICLE_NOT_FOUND")
+			assertDetailsResponse(t, handler, detailsRequest(subA, publicID, `{"vehicleModel":"더 올 뉴 아반떼"}`), http.StatusNotFound, "VEHICLE_NOT_FOUND")
 			assertItem(t, subA, publicID, nil)
 		}
 		assertItem(t, subB, "foreign", foreign)
@@ -122,7 +122,7 @@ func TestVehicleDetailsDynamoDBLocal(t *testing.T) {
 		}
 		start := make(chan struct{})
 		results := make(chan result, 2)
-		for _, model := range []string{"아반떼", "제네시스"} {
+		for _, model := range []string{"더 올 뉴 아반떼", "GV90"} {
 			go func() {
 				<-start
 				body := fmt.Sprintf(`{"vehicleModel":%q}`, model)
